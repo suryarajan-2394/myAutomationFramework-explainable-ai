@@ -32,4 +32,24 @@ public class RecoveryEvidenceTest {
         Assert.assertFalse(decision.appliedThisRun());
         Assert.assertEquals(decision.validationRuns(), 0);
     }
+
+    @Test
+    public void failedVerificationRestartsApprovalEvidence() {
+        var agent = new SelfHealingLocatorAgent();
+        var original = new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.CSS, ".old");
+        var replacement = new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.ID, "cart");
+        var candidates = List.of(new SelfHealingLocatorAgent.Candidate(replacement, .9, List.of("identity")));
+        for (int run = 0; run < 3; run++) {
+            var selected = agent.recover("Cart", original, "Missing", candidates,
+                    ignored -> new SelfHealingLocatorAgent.ProbeResult(true, true, "Available"));
+            Assert.assertEquals(agent.verifyOutcome(selected, true).promotedForFutureRuns(), run == 2);
+        }
+        var broken = agent.recover("Cart", original, "Changed action", candidates,
+                ignored -> new SelfHealingLocatorAgent.ProbeResult(true, true, "Available"));
+        Assert.assertFalse(agent.verifyOutcome(broken, false).promotedForFutureRuns());
+        var retry = agent.recover("Cart", original, "Recheck", candidates,
+                ignored -> new SelfHealingLocatorAgent.ProbeResult(true, true, "Available"));
+        Assert.assertEquals(retry.validationRuns(), 0);
+        Assert.assertFalse(agent.verifyOutcome(retry, true).promotedForFutureRuns());
+    }
 }
