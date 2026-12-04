@@ -404,3 +404,11 @@ This increment does not implement cross-version benchmark fixtures, a learned
 ranker, LIME, ViT, Healenium integration or generated TestNG classes. Those remain
 pending. Run the focused RecoveryEvidenceTest regression and then
 `mvn -Pstakeholder-report test` before merging.
+
+
+Report readability follow-up: combined reports retain one acceptance-target section,
+with decision details expandable. Benchmark cases show readable names and outcome
+explanations; exceptions are under Technical evidence. Live cart reporting records
+the verified product, quantity and absence of extra items. Scenario reproduction
+is explicitly distinguished from repair correctness. Regression coverage now
+exercises actual override lookup followed by withdrawal after failed verification.

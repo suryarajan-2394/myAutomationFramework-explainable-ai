@@ -98,6 +98,16 @@ public class LocatorBenchmarkTest {
         }
     }
 
+    private static String outcomeMeaning(String outcome) {
+        return switch (outcome) {
+            case "ORIGINAL WORKED" -> "The original locator worked; no repair was needed.";
+            case "VERIFIED RECOVERY" -> "The replacement opened the expected cart page.";
+            case "FALSE HEAL" -> "The replacement was clicked, but opened the wrong result. It must not be approved.";
+            case "BLOCKED SAFELY" -> "No replacement was clicked. Check eligibility: a recoverable case is a missed recovery.";
+            default -> "The result could not be verified. Inspect technical evidence.";
+        };
+    }
+
     @AfterClass(alwaysRun = true)
     public void writeHtml() throws Exception {
         var metrics = BenchmarkMetrics.summarize(results.stream().map(r ->
@@ -116,15 +126,15 @@ public class LocatorBenchmarkTest {
                 <p>Verified recovery means the expected cart page opened. Finding a clickable element alone is insufficient.</p></header>
                 """);
         html.append("<article class='alert'" + RunIdentity.attributes() + "><h2>Decision summary</h2><p>").append(healed)
-                .append(" verified recoveries · ").append(falseHeals).append(" incorrect recoveries · verified recovery rate ")
-                .append(precision).append("</p><p>Conservative verified-recovery rate = correct recoveries ÷ all applied replacements, including unverified execution failures. ")
+                .append(" verified recoveries; ").append(falseHeals).append(" incorrect recoveries; verified recovery rate ")
+                .append(precision).append("</p><p>Conservative verified-recovery rate = correct recoveries divided by all applied replacements, including unverified execution failures. ")
                 .append("The wrong-target case tests the cart destination guard. Automatic reuse still requires business-outcome verification.</p>")
                 .append("<small>This is a small synthetic benchmark, not evidence of production accuracy. A passing test suite means labelled outcomes were reproduced.</small></article>");
         html.insert(html.indexOf("</article>"), "<div data-benchmark-metrics='1' data-correct='" + healed
                 + "' data-false='" + falseHeals + "' data-total='" + results.size() + "' data-applied='" + applied
                 + "' data-unverified='" + metrics.unverified() + "' data-errors='" + metrics.errors() + "'></div>");
         html.insert(html.indexOf("</article>"), RunIdentity.card() + "<p><b>Benchmark completeness:</b> "
-                + (complete ? "All expected cases matched" : "INCOMPLETE OR FAILED: do not approve readiness")
+                + (complete ? "All expected scenarios reproduced (including known unsafe outcomes; not all repairs were correct)" : "INCOMPLETE OR FAILED: do not approve readiness")
                 + "; " + results.size() + "/" + cases().length + " executions recorded. Unverified applied repairs: " + metrics.unverified()
                 + "; execution errors: " + metrics.errors() + "; guarded abstentions: " + metrics.blocked()
                 + "; false-heal rate (all applied attempts): " + (applied == 0 ? "Not measured" : String.format(java.util.Locale.ROOT, "%.1f%%", 100.0 * falseHeals / applied)) + "</p>");
@@ -139,7 +149,7 @@ public class LocatorBenchmarkTest {
                 : applied == 0 ? "Recovery accuracy is not measured: no replacements were applied. Add recoverable changes before assessing readiness."
                 : "No incorrect recovery was observed in these cases. This small sample does not establish production safety; broaden the benchmark before rollout.";
         String guidance = "<h2>Proposed acceptance targets</h2><p>At least 95% correct recovery precision, zero observed incorrect recoveries, and correct behavior on every safety fixture. Expand to at least 100 independently designed mutations before broader rollout. These are proposed project targets, not an industry standard.</p><h2>What should we do next?</h2><p><b>Stakeholder decision:</b> " + advice + "</p>"
-                + "<p><b>Tech lead priority:</b> Cart destination and role checks are now implemented. Keep the duplicate, hidden and disabled checks; add misleading links, script redirects and stale-element cases. "
+                + "<p><b>Tech lead priority:</b> Cart destination and role checks are now implemented. Keep the duplicate, hidden and disabled checks; retain existing misleading-link and script-redirect cases; extend them with delegated JavaScript handlers and stale-element cases. "
                 + "Retest the wrong-destination case: it should be rejected before clicking while the changed-class case should still recover.</p>"
                 + "<p><b>Architect priority:</b> Keep candidate selection, safety rules and business verification separate. "
                 + "Record why each candidate was accepted or rejected. Reuse only replacements backed by verified business outcomes.</p>"
@@ -150,9 +160,9 @@ public class LocatorBenchmarkTest {
         int endSummary = html.indexOf("</article>");
         html.insert(endSummary, guidance);
         for (Result r : results) {
-            html.append("<article><h2>").append(escape(r.scenario)).append(" · ").append(escape(r.mode))
+            html.append("<article><h2>").append(escape(r.scenario.replace(".html", "").replace("-", " "))).append(" · ").append(escape(r.mode))
                     .append("</h2><p>Ground truth: ").append(BenchmarkScenarios.find(r.scenario).recoverable() ? "Recoverable original-locator failure" : "Original unchanged or unsafe/unavailable replacement")
-                    .append("</p><p><b>").append(escape(r.outcome)).append("</b></p><p>").append(escape(r.reason))
+                    .append("</p><p><b>").append(escape(r.outcome)).append("</b></p><p>").append(outcomeMeaning(r.outcome)).append("</p><details><summary>Technical evidence</summary><pre style='white-space:pre-wrap;overflow-wrap:anywhere'>").append(escape(r.reason)).append("</pre></details><p>")
                     .append("</p><small>Elapsed ").append(r.millis).append(" ms (navigation, lookup, action, verification and screenshot; includes browser startup).</small>");
             if (!r.screenshot.isEmpty()) html.append("<details><summary>See the browser evidence</summary><img alt='Final browser state' src='data:image/png;base64,").append(r.screenshot).append("'></details>");
             html.append("</article>");

@@ -80,7 +80,7 @@ public final class ExplainableAiAgent {
                 return new Explanation(
                     "PASS: " + testName + " completed " + steps.size() + " recorded UI step(s).",
                     "Observed evidence matches every recorded expectation.",
-                    "No action is required; retain the business-level event trail for future regressions.",
+                    "The live journey needs no corrective action. Review recovery readiness below before approving automatic repairs.",
                     false,
                     "The recorded test steps completed without an observed failure. Review assertions for the business outcome.");
             }

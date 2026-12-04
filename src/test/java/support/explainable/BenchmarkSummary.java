@@ -30,6 +30,8 @@ final class BenchmarkSummary {
                 long correct = Long.parseLong(metrics.group(1)), wrong = Long.parseLong(metrics.group(2));
                 long applied = Long.parseLong(metrics.group(4));
                 String precision = applied == 0 ? "Not measured" : String.format(java.util.Locale.ROOT, "%.1f%%", 100.0 * correct / applied);
+                cards.append("<h3>" + (wrong > 0 ? "Healing readiness needs improvement: incorrect repairs were observed."
+                        : "Review healing evidence before approving reuse.") + "</h3>");
                 cards.append("<p><b>Unverified applied repairs:</b> " + metrics.group(5) + " | <b>Execution errors:</b> " + metrics.group(6) + "</p>");
                 cards.append("<div class='benchmark-grid'><div class='benchmark-box'><h3>Verified recovery rate (all applied attempts)</h3><strong>")
                         .append(precision).append("</strong><p>").append(correct).append(" correct out of ").append(applied)
@@ -41,15 +43,8 @@ final class BenchmarkSummary {
             if (eligibility.find()) cards.append("<div class='benchmark-box'><h3>Eligible locator failures recovered</h3><p>")
                     .append(eligibility.group(2)).append(" / ").append(eligibility.group(1)).append("; missed: ")
                     .append(eligibility.group(3)).append("</p><p>Eligibility is labelled independently of what the healer selected.</p></div>");
-            cards.append("<div class='benchmark-box'><h3>Proposed acceptance targets</h3><ul>")
-                    .append("<li>Correct recovery precision: at least 95% on a broader labelled benchmark.</li>")
-                    .append("<li>Incorrect recoveries: zero observed in the acceptance suite.</li>")
-                    .append("<li>Recover the eligible changed-class case and reject every unsafe fixture.</li>")
-                    .append("<li>Expand to at least 100 independently designed mutations before considering broader rollout.</li>")
-                    .append("</ul><p>These are proposed project targets, not an industry standard. A perfect result on this small suite is not production approval.</p></div>");
-            for (String paragraph : text.split("\\n")) {
-                if (!paragraph.isBlank()) cards.append("<div class='benchmark-box'><p>").append(escape(paragraph)).append("</p></div>");
-            }
+            cards.append("<details><summary>Decision details and improvement actions</summary>")
+                    .append(match.group(1)).append("</details>");
             return "<style>.benchmark-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}"
                     + ".benchmark-box{background:white;border:1px solid #dbe3ec;border-radius:10px;padding:18px;margin:12px 0}"
                     + ".benchmark-box h3{margin:0 0 12px}.benchmark-box strong{font-size:28px}.benchmark-box p{line-height:1.6}"
