@@ -55,6 +55,10 @@ public class CartTest extends BaseTest {
 			explainedStep("Validate cart product", "Configured product is present in cart", () -> cartPage.validateCartpage(testData.getTestData("3", "productName")));
 			homePage.recordCartOutcome(true);
             extentTestThread.get().log(Status.PASS, "Product, quantity and absence of extra items verified");
+            support.explainable.ExplainableAiIntegration.record("Cart contents verified",
+                    "Configured product, quantity one, no extra items",
+                    "Verified product: " + testData.getTestData("3", "productName") + "; quantity: 1; no extra items",
+                    support.explainable.ExplainableAiAgent.Outcome.PASS, 0);
 		} catch (Throwable t) {
 			homePage.recordCartOutcome(false);
             extentTestThread.get().log(Status.FAIL, "Error in validating the product " + t.getMessage());

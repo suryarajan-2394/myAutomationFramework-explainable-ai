@@ -19,8 +19,8 @@ import org.openqa.selenium.WebElement;
 
 /**
  * Guarded self-healing for Selenium locators.
- * A replacement is used only after a live visibility/enabled check and a confidence threshold.
- * It is promoted to a future-run override only after repeated successful validations.
+ * A replacement is used only after a live visibility/enabled check and a rule-score threshold.
+ * It is promoted to a in-memory override only after repeated successful validations.
  */
 public final class SelfHealingLocatorAgent {
     public enum Strategy { CSS, ID, NAME, XPATH, DATA_TEST }
@@ -144,6 +144,11 @@ public final class SelfHealingLocatorAgent {
         history.record(succeeded);
         boolean promoted = succeeded && history.validationRuns >= promotionMinimumRuns
                 && history.rate() >= promotionSuccessThreshold;
+        if (!succeeded) {
+            promotedOverrides.remove(decision.elementName(), decision.replacementLocator());
+            // Old successes must not immediately re-approve a withdrawn replacement.
+            reliabilityByLocator.remove(decision.replacementLocator().display());
+        }
         if (promoted) promotedOverrides.put(decision.elementName(), decision.replacementLocator());
         HealingDecision verified = new HealingDecision(decision.elementName(), decision.failedLocator(), decision.replacementLocator(),
                 decision.failureReason(), decision.matchConfidence(), history.successfulRuns, history.validationRuns,
@@ -181,7 +186,15 @@ public final class SelfHealingLocatorAgent {
             List<WebElement> originals = driver.findElements(toBy(primary));
             if (originals.size() != 1) throw new NoSuchElementException("Original locator is missing or ambiguous.");
             WebElement element = originals.get(0);
-            if (element.isDisplayed() && element.isEnabled() && safetyRule.test(element)) return new ResolvedElement(element, null);
+            if (element.isDisplayed() && element.isEnabled() && safetyRule.test(element)) {
+                if (!primary.equals(original)) {
+                    HealingDecision reused = recover(elementName, original, "Revalidating an in-memory replacement.",
+                            List.of(new Candidate(primary, 1.0, List.of("Previously verified in this agent instance"))),
+                            locator -> new ProbeResult(true, true, "Live safety checks passed; business verification still required"));
+                    return new ResolvedElement(element, reused);
+                }
+                return new ResolvedElement(element, null);
+            }
             throw new NoSuchElementException("Original locator matched a control rejected by visibility, enabled-state or cart safety checks: " + primary.display()
                     + "; tag=" + element.getTagName() + "; role=" + element.getAttribute("role") + "; href=" + element.getAttribute("href"));
         } catch (NoSuchElementException failure) {
@@ -254,16 +267,16 @@ public final class SelfHealingLocatorAgent {
             <style>
             body{margin:0;background:#f4f7fb;color:#172033;font:15px Arial,sans-serif}.hero{background:#102a43;color:#fff;padding:34px 9%%}.hero h1{margin:0;font-size:28px}.hero p{color:#cbd5e1;margin:8px 0 0}.wrap{max-width:1180px;margin:28px auto;padding:0 24px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.kpi,.panel{background:#fff;border-radius:12px;box-shadow:0 2px 8px #cbd5e166;padding:20px}.number{font-size:28px;font-weight:700;margin-bottom:7px}.label{color:#64748b}.good{color:#14804a}.warn{color:#b45309}.bad{color:#b42318}.panel{margin-top:18px}.panel h2{margin:0 0 14px;font-size:19px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.box{padding:15px;border-radius:8px;background:#f8fafc}.box b{display:block;margin-bottom:6px}.business{border-left:5px solid #2563eb;background:#eff6ff;padding:16px;margin:14px 0}.technical{font-family:Consolas,monospace;font-size:13px;background:#0f172a;color:#e2e8f0;padding:14px;border-radius:7px;overflow:auto}.badge{padding:5px 10px;border-radius:16px;background:#dcfce7;color:#166534;font-weight:bold}.blocked{background:#fee2e2;color:#991b1b}@media(max-width:760px){.kpis,.grid{grid-template-columns:1fr}}</style>
             </head><body><section class="hero"><h1>Test Resilience Executive Brief</h1><p>%s | Automated UI recovery and business impact summary</p></section>
-            <main class="wrap"><section class="kpis"><div class="kpi"><div class="number %s">%s</div><div class="label">Test outcome after recovery</div></div><div class="kpi"><div class="number">%s</div><div class="label">Replacement reliability</div></div><div class="kpi"><div class="number">%s</div><div class="label">Locator match confidence</div></div><div class="kpi"><div class="number">%s</div><div class="label">Future-run status</div></div></section>
+            <main class="wrap"><section class="kpis"><div class="kpi"><div class="number %s">%s</div><div class="label">Test outcome after recovery</div></div><div class="kpi"><div class="number">%s</div><div class="label">Replacement reliability</div></div><div class="kpi"><div class="number">%s</div><div class="label">Rule match score</div></div><div class="kpi"><div class="number">%s</div><div class="label">In-memory reuse status</div></div></section>
             <section class="panel"><h2>Business update</h2><div class="business"><b>%s</b><br>%s</div></section>
             <section class="panel"><h2>What changed automatically</h2><div class="grid"><div class="box"><b>Failed element</b>%s</div><div class="box"><b>Verified replacement</b>%s</div></div></section>
-            <section class="panel"><h2>Why the original element failed</h2><p>%s</p><h2>Validation and governance</h2><p>The replacement was used only after it was present, visible, and enabled. It is %s for future runs.</p><div class="technical">Failure evidence: %s\nMatch signals and confidence: %.1f%%\nValidated replacement success: %s</div></section>
+            <section class="panel"><h2>Why the original element failed</h2><p>%s</p><h2>Validation and governance</h2><p>The replacement was used only after it was present, visible, and enabled. It is %s within this agent instance only.</p><div class="technical">Failure evidence: %s\nMatch signals and rule score: %.1f%%\nValidated replacement success: %s</div></section>
             </main></body></html>
             """.formatted(html(testName), decision.appliedThisRun() ? "good" : "bad", status,
                 html(decision.successRateLabel()), String.format(Locale.ROOT, "%.1f%%", decision.matchConfidence() * 100),
                 decision.promotedForFutureRuns() ? "Promoted" : "Monitoring", html(status), html(decision.businessUpdate()),
                 html(decision.failedLocator().display()), html(replacement), html(plainFailureReason(decision.failureReason())),
-                decision.promotedForFutureRuns() ? "approved for automatic reuse" : "being monitored before permanent reuse",
+                decision.promotedForFutureRuns() ? "approved for automatic reuse" : "being monitored before in-memory reuse",
                 html(decision.failureReason()), decision.matchConfidence() * 100, html(decision.successRateLabel()));
         Files.writeString(destination, content, StandardCharsets.UTF_8);
     }

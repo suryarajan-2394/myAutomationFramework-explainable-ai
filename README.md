@@ -347,7 +347,7 @@ Run fast regression checks without Chrome or the live site:
 mvn "-Dtest=RecoveryEvidenceTest,CandidateAuditTest,BenchmarkMetricsTest,BenchmarkSummaryTest,CartRecoveryPolicyTest,RepairTraceTest,CartPageEvidenceTest" test
 ```
 
-The benchmark still uses eight controlled scenarios rather than a production
+The benchmark now uses 13 controlled scenarios rather than a production
 accuracy sample. LIME, ViT, Healenium comparison and AI test generation remain
 future research. Safety checks and business assertions are never weakened to
 raise a reported score.
@@ -390,3 +390,25 @@ Run `mvn -Pstakeholder-report test` as before. For fast checks, add
 command. Browser fixture regressions also cover a selected neighbouring product,
 repeated selection, and a missing intended action. Existing CI report archiving
 continues to collect the timestamped HTML.
+
+
+### Repair withdrawal and honest reuse reporting (4 December 2026)
+
+Failed business verification withdraws the matching in-memory override and resets
+its approval history. A later success must build fresh evidence. Reused overrides
+now return a recovery decision so callers still verify the business result.
+HTML labels the heuristic as a rule match score and limits reuse to the current
+agent instance; it is not persisted across Maven invocations.
+
+This increment does not implement cross-version benchmark fixtures, a learned
+ranker, LIME, ViT, Healenium integration or generated TestNG classes. Those remain
+pending. Run the focused RecoveryEvidenceTest regression and then
+`mvn -Pstakeholder-report test` before merging.
+
+
+Report readability follow-up: combined reports retain one acceptance-target section,
+with decision details expandable. Benchmark cases show readable names and outcome
+explanations; exceptions are under Technical evidence. Live cart reporting records
+the verified product, quantity and absence of extra items. Scenario reproduction
+is explicitly distinguished from repair correctness. Regression coverage now
+exercises actual override lookup followed by withdrawal after failed verification.
