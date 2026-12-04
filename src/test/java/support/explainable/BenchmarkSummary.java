@@ -43,8 +43,14 @@ final class BenchmarkSummary {
             if (eligibility.find()) cards.append("<div class='benchmark-box'><h3>Eligible locator failures recovered</h3><p>")
                     .append(eligibility.group(2)).append(" / ").append(eligibility.group(1)).append("; missed: ")
                     .append(eligibility.group(3)).append("</p><p>Eligibility is labelled independently of what the healer selected.</p></div>");
-            cards.append("<details><summary>Decision details and improvement actions</summary>")
-                    .append(match.group(1)).append("</details>");
+            cards.append("<details><summary>Decision details and improvement actions</summary>");
+            for (String paragraph : text.split("\n")) {
+                if (!paragraph.isBlank()) cards.append("<p>").append(escape(paragraph)).append("</p>");
+            }
+            if (!text.contains("Proposed acceptance targets")) {
+                cards.append("<h3>Proposed acceptance targets</h3><p>Correct recovery precision: at least 95%; zero observed incorrect repairs. These are proposed project targets, not production approval.</p>");
+            }
+            cards.append("</details>");
             return "<style>.benchmark-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}"
                     + ".benchmark-box{background:white;border:1px solid #dbe3ec;border-radius:10px;padding:18px;margin:12px 0}"
                     + ".benchmark-box h3{margin:0 0 12px}.benchmark-box strong{font-size:28px}.benchmark-box p{line-height:1.6}"
@@ -78,3 +84,4 @@ final class BenchmarkSummary {
                 .replace("\"", "&quot;").replace("'", "&#39;");
     }
 }
+
