@@ -108,4 +108,61 @@ public class CartLocatorFixtureTest {
         Assert.expectThrows(NoSuchElementException.class, () -> new HomePage(driver).selectProduct("Wanted"));
         Assert.assertNull(driver.findElement(org.openqa.selenium.By.id("other")).getAttribute("data-clicked"));
     }
+
+    private HomePage approveCartRepair() {
+        HomePage page = new HomePage(driver);
+        for (int i = 0; i < 3; i++) {
+            open("changed-class.html");
+            page.clickOnCart();
+            Assert.assertTrue(driver.getCurrentUrl().endsWith("/cart.html"));
+            page.recordCartOutcome(true); // Fixture contract is navigation only.
+        }
+        RepairTrace.clear();
+        return page;
+    }
+
+    @Test
+    public void savedRepairIsRecheckedAcrossLayoutChanges() {
+        HomePage page = approveCartRepair();
+        open("nested-cart.html");
+        page.clickOnCart();
+        Assert.assertTrue(driver.getCurrentUrl().endsWith("/cart.html"));
+        page.recordCartOutcome(true);
+        Assert.assertTrue(RepairTrace.html().contains("Saved repair verified"));
+        Assert.assertFalse(RepairTrace.html().contains("original locator failed"));
+    }
+
+    @org.testng.annotations.DataProvider(name = "unsafeVersions")
+    public Object[][] unsafeVersions() {
+        return new Object[][] {{"missing.html"}, {"duplicate.html"}, {"wrong-target.html"}};
+    }
+
+    @Test(dataProvider = "unsafeVersions")
+    public void unsafeVersionWithdrawsApprovalBeforeClick(String fixture) {
+        HomePage page = approveCartRepair();
+        open(fixture);
+        Assert.expectThrows(NoSuchElementException.class, page::clickOnCart);
+        Assert.assertTrue(driver.getCurrentUrl().endsWith("/" + fixture));
+        Assert.assertTrue(RepairTrace.html().contains("Saved repair withdrawn"));
+        RepairTrace.clear();
+        open("changed-class.html");
+        page.clickOnCart();
+        Assert.assertTrue(driver.getCurrentUrl().endsWith("/cart.html"));
+        page.recordCartOutcome(true);
+        Assert.assertTrue(RepairTrace.html().contains("Attempt 2: passed after healing"));
+    }
+
+    @Test
+    public void redirectWithdrawsSavedRepairAfterClick() {
+        HomePage page = approveCartRepair();
+        open("script-redirect.html");
+        page.clickOnCart();
+        Assert.assertTrue(driver.getCurrentUrl().endsWith("/wrong.html"));
+        page.recordCartOutcome(false);
+        Assert.assertTrue(RepairTrace.html().contains("Saved repair withdrawn after failed verification"));
+        open("original.html");
+        page.clickOnCart();
+        Assert.assertTrue(driver.getCurrentUrl().endsWith("/cart.html"));
+        Assert.assertFalse(RepairTrace.html().contains("Saved repair verified"));
+    }
 }

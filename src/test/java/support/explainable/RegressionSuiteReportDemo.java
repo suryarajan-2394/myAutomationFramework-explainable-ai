@@ -39,10 +39,11 @@ public final class RegressionSuiteReportDemo {
         ConsolidatedReportSession.recordExtentStep("INFO", "Self-heal checkout first-name field", "CSS locator replaced by ID: first-name", 380);
         SelfHealingLocatorAgent healer = new SelfHealingLocatorAgent();
         SelfHealingLocatorAgent.Locator replacement = new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.ID, "first-name");
-        for (int i = 0; i < 6; i++) healer.recordHistoricalOutcome(replacement, true);
-        healer.recordHistoricalOutcome(replacement, false);
+        var failed = new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.CSS, "[data-test='firstName']");
+        for (int i = 0; i < 6; i++) healer.recordHistoricalOutcome("Checkout first-name field", failed, replacement, true);
+        healer.recordHistoricalOutcome("Checkout first-name field", failed, replacement, false);
         SelfHealingLocatorAgent.HealingDecision decision = healer.recover("Checkout first-name field",
-                new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.CSS, "[data-test='firstName']"),
+                failed,
                 "NoSuchElementException: CSS selector [data-test='firstName'] did not match the current checkout page.",
                 List.of(new SelfHealingLocatorAgent.Candidate(replacement, 0.84, List.of("stable-id", "same-field-label", "same-role"))),
                 locator -> new SelfHealingLocatorAgent.ProbeResult(true, true, "Replacement visible and enabled."));

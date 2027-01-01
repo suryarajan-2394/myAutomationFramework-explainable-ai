@@ -20,7 +20,7 @@ import org.openqa.selenium.WebElement;
 /**
  * Guarded self-healing for Selenium locators.
  * A replacement is used only after a live visibility/enabled check and a rule-score threshold.
- * It is promoted to a in-memory override only after repeated successful validations.
+ * It is promoted to an in-memory override only after repeated successful validations.
  */
 public final class SelfHealingLocatorAgent {
     public enum Strategy { CSS, ID, NAME, XPATH, DATA_TEST }
@@ -44,7 +44,19 @@ public final class SelfHealingLocatorAgent {
         public boolean usable() { return visible && enabled; }
     }
 
-    public record HealingDecision(String elementName, Locator failedLocator, Locator replacementLocator,
+    public record Context(String page, String action) {
+        public Context {
+            if (page == null || page.isBlank() || action == null || action.isBlank())
+                throw new IllegalArgumentException("Page and action are required.");
+        }
+        public String label() { return page + " / " + action; }
+    }
+
+    private static final Context DEFAULT = new Context("Legacy", "Unspecified");
+    private record Target(Context context, String elementName, Locator original) {}
+    private record EvidenceKey(Target target, Locator replacement) {}
+
+    public record HealingDecision(Context context, boolean reused, String elementName, Locator failedLocator, Locator replacementLocator,
                                   String failureReason, double matchConfidence, int successfulRuns,
                                   int validationRuns, double replacementSuccessRate, boolean appliedThisRun,
                                   boolean promotedForFutureRuns, String businessUpdate, List<CandidateAudit> candidates) {
@@ -81,8 +93,8 @@ public final class SelfHealingLocatorAgent {
     private final int promotionMinimumRuns;
     private final double promotionSuccessThreshold;
     private final java.util.Set<HealingDecision> verifiedDecisions = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private final Map<String, Reliability> reliabilityByLocator = new HashMap<>();
-    private final Map<String, Locator> promotedOverrides = new HashMap<>();
+    private final Map<EvidenceKey, Reliability> evidence = new HashMap<>();
+    private final Map<Target, Locator> promotedOverrides = new HashMap<>();
 
     public SelfHealingLocatorAgent() { this(0.80, 3, 0.85); }
 
@@ -93,8 +105,8 @@ public final class SelfHealingLocatorAgent {
     }
 
     /** Use this to retain actual historic outcomes from prior CI/test runs. */
-    public void recordHistoricalOutcome(Locator locator, boolean success) {
-        reliability(locator).record(success);
+    public void recordHistoricalOutcome(String elementName, Locator original, Locator locator, boolean success) {
+        reliability(new Target(DEFAULT, elementName, original), locator).record(success);
     }
 
     /**
@@ -103,6 +115,12 @@ public final class SelfHealingLocatorAgent {
      */
     public HealingDecision recover(String elementName, Locator failedLocator, String failureReason,
                                    List<Candidate> candidates, LocatorProbe probe) {
+        return recover(DEFAULT, elementName, failedLocator, failureReason, candidates, probe);
+    }
+
+    public HealingDecision recover(Context context, String elementName, Locator failedLocator, String failureReason,
+                                   List<Candidate> candidates, LocatorProbe probe) {
+        Target target = new Target(Objects.requireNonNull(context), elementName, failedLocator);
         Candidate winner = null;
         List<CandidateAudit> audits = new ArrayList<>();
         for (Candidate candidate : candidates.stream().sorted(Comparator.comparingDouble(this::scoreCandidate).reversed()).toList()) {
@@ -122,16 +140,16 @@ public final class SelfHealingLocatorAgent {
         }
 
         if (winner == null) {
-            return new HealingDecision(elementName, failedLocator, null, failureReason, 0, 0, 0, 0,
+            return new HealingDecision(context, false, elementName, failedLocator, null, failureReason, 0, 0, 0, 0,
                     false, false, "The journey remains blocked because no safe replacement element was confirmed.", audits);
         }
 
         double score = scoreCandidate(winner);
-        Reliability reliability = reliability(winner.locator());
+        Reliability reliability = reliability(target, winner.locator());
         // A usable element is not evidence that the business action succeeded.
         boolean promoted = false; // Promotion requires an explicit verified business outcome.
 
-        return new HealingDecision(elementName, failedLocator, winner.locator(), failureReason, score,
+        return new HealingDecision(context, false, elementName, failedLocator, winner.locator(), failureReason, score,
                 reliability.successfulRuns, reliability.validationRuns, reliability.rate(), true, promoted,
                 "A replacement was selected. The business outcome still needs verification.", audits);
     }
@@ -140,21 +158,19 @@ public final class SelfHealingLocatorAgent {
     public HealingDecision verifyOutcome(HealingDecision decision, boolean succeeded) {
         if (decision == null || !decision.appliedThisRun()) return decision;
         if (!verifiedDecisions.add(decision)) throw new IllegalStateException("Decision already verified.");
-        Reliability history = reliability(decision.replacementLocator());
+        Target target = new Target(decision.context(), decision.elementName(), decision.failedLocator());
+        Reliability history = reliability(target, decision.replacementLocator());
         history.record(succeeded);
         boolean promoted = succeeded && history.validationRuns >= promotionMinimumRuns
                 && history.rate() >= promotionSuccessThreshold;
-        if (!succeeded) {
-            promotedOverrides.remove(decision.elementName(), decision.replacementLocator());
-            // Old successes must not immediately re-approve a withdrawn replacement.
-            reliabilityByLocator.remove(decision.replacementLocator().display());
-        }
-        if (promoted) promotedOverrides.put(decision.elementName(), decision.replacementLocator());
-        HealingDecision verified = new HealingDecision(decision.elementName(), decision.failedLocator(), decision.replacementLocator(),
+        if (!succeeded) withdraw(target, decision.replacementLocator());
+        if (promoted) promotedOverrides.put(target, decision.replacementLocator());
+        HealingDecision verified = new HealingDecision(decision.context(), decision.reused(),
+                decision.elementName(), decision.failedLocator(), decision.replacementLocator(),
                 decision.failureReason(), decision.matchConfidence(), history.successfulRuns, history.validationRuns,
                 history.rate(), true, promoted, succeeded
                 ? "The expected business outcome was verified after using the replacement."
-                : "The replacement was usable, but the expected business outcome failed. Investigate before reuse.", decision.candidates());
+                : "The replacement was usable, but the expected business outcome failed. Approval evidence cleared for this action.", decision.candidates());
         verifiedDecisions.add(verified);
         return verified;
     }
@@ -165,37 +181,69 @@ public final class SelfHealingLocatorAgent {
      */
     public ResolvedElement findWithRecovery(WebDriver driver, String elementName, Locator original,
                                              List<Candidate> candidates) {
-        return findWithRecovery(driver, elementName, original, candidates, true, element -> true);
+        return findWithRecovery(driver, DEFAULT, elementName, original, candidates, true, element -> true);
     }
 
     /** Restrict recovery to reviewed candidates when discovery would be unsafe for this action. */
     public ResolvedElement findWithApprovedRecovery(WebDriver driver, String elementName, Locator original,
                                                      List<Candidate> candidates) {
-        return findWithRecovery(driver, elementName, original, candidates, false, element -> true);
+        return findWithRecovery(driver, DEFAULT, elementName, original, candidates, false, element -> true);
     }
 
     public ResolvedElement findWithApprovedRecovery(WebDriver driver, String elementName, Locator original,
             List<Candidate> candidates, java.util.function.Predicate<WebElement> safetyRule) {
-        return findWithRecovery(driver, elementName, original, candidates, false, safetyRule);
+        return findWithRecovery(driver, DEFAULT, elementName, original, candidates, false, safetyRule);
     }
 
-    private ResolvedElement findWithRecovery(WebDriver driver, String elementName, Locator original,
+    public ResolvedElement findWithApprovedRecovery(WebDriver driver, Context context, String elementName,
+            Locator original, List<Candidate> candidates, java.util.function.Predicate<WebElement> safetyRule,
+            java.util.function.Consumer<String> onWithdrawal) {
+        return resolve(driver, context, elementName, original, candidates, false, safetyRule, onWithdrawal);
+    }
+
+    private ResolvedElement findWithRecovery(WebDriver driver, Context context, String elementName, Locator original,
                                              List<Candidate> candidates, boolean discover, java.util.function.Predicate<WebElement> safetyRule) {
-        Locator primary = promotedOverrides.getOrDefault(elementName, original);
+        return resolve(driver, context, elementName, original, candidates, discover, safetyRule, ignored -> {});
+    }
+
+    private ResolvedElement resolve(WebDriver driver, Context context, String elementName, Locator original,
+            List<Candidate> candidates, boolean discover, java.util.function.Predicate<WebElement> safetyRule,
+            java.util.function.Consumer<String> onWithdrawal) {
+        Target target = new Target(Objects.requireNonNull(context), elementName, original);
+        Locator saved = promotedOverrides.get(target);
+        if (saved != null) {
+            Candidate approved = candidates.stream().filter(c -> saved.equals(c.locator())
+                    && scoreCandidate(c) >= confidenceThreshold).findFirst().orElse(null);
+            String reason = "No longer approved at the current rule threshold";
+            if (approved != null) {
+                List<WebElement> matches = driver.findElements(toBy(saved));
+                reason = "Expected one match, found " + matches.size();
+                if (matches.size() == 1) {
+                    WebElement match = matches.get(0);
+                    reason = "Visibility, enabled state or action safety check failed";
+                    if (match.isDisplayed() && match.isEnabled() && safetyRule.test(match)) {
+                        Reliability history = reliability(target, saved);
+                        double score = scoreCandidate(approved);
+                        var audit = new CandidateAudit(saved, score, approved.matchingSignals(), "SELECTED",
+                                "Previously verified; live safety checks passed again");
+                        return new ResolvedElement(match, new HealingDecision(context, true, elementName, original, saved,
+                                "Reused a verified replacement; original not tried.", score, history.successfulRuns,
+                                history.validationRuns, history.rate(), true, true,
+                                "Reused replacement still requires business verification.", List.of(audit)));
+                    }
+                }
+            }
+            withdraw(target, saved);
+            onWithdrawal.accept(context.label() + ": " + saved.display() + ". " + reason + ". Trying the original.");
+        }
         try {
-            List<WebElement> originals = driver.findElements(toBy(primary));
+            List<WebElement> originals = driver.findElements(toBy(original));
             if (originals.size() != 1) throw new NoSuchElementException("Original locator is missing or ambiguous.");
             WebElement element = originals.get(0);
             if (element.isDisplayed() && element.isEnabled() && safetyRule.test(element)) {
-                if (!primary.equals(original)) {
-                    HealingDecision reused = recover(elementName, original, "Revalidating an in-memory replacement.",
-                            List.of(new Candidate(primary, 1.0, List.of("Previously verified in this agent instance"))),
-                            locator -> new ProbeResult(true, true, "Live safety checks passed; business verification still required"));
-                    return new ResolvedElement(element, reused);
-                }
                 return new ResolvedElement(element, null);
             }
-            throw new NoSuchElementException("Original locator matched a control rejected by visibility, enabled-state or cart safety checks: " + primary.display()
+            throw new NoSuchElementException("Original locator matched a control rejected by visibility, enabled-state or cart safety checks: " + original.display()
                     + "; tag=" + element.getTagName() + "; role=" + element.getAttribute("role") + "; href=" + element.getAttribute("href"));
         } catch (NoSuchElementException failure) {
             LocatorProbe seleniumProbe = locator -> {
@@ -216,7 +264,8 @@ public final class SelfHealingLocatorAgent {
             };
             List<Candidate> allCandidates = new ArrayList<>(candidates);
             if (discover) allCandidates.addAll(discoverCandidates(driver, elementName));
-            HealingDecision decision = recover(elementName, primary, rootMessage(failure), allCandidates, seleniumProbe);
+            allCandidates.removeIf(candidate -> candidate.locator().equals(saved));
+            HealingDecision decision = recover(context, elementName, original, rootMessage(failure), allCandidates, seleniumProbe);
             if (!decision.appliedThisRun()) throw new RecoveryRejectedException(decision, failure);
             List<WebElement> replacements = driver.findElements(toBy(decision.replacementLocator()));
             if (replacements.size() != 1 || !replacements.get(0).isDisplayed()
@@ -295,7 +344,14 @@ public final class SelfHealingLocatorAgent {
         double signalBonus = Math.min(0.12, candidate.matchingSignals().stream().distinct().count() * 0.03);
         return Math.min(0.99, candidate.baseConfidence() + signalBonus);
     }
-    private Reliability reliability(Locator locator) { return reliabilityByLocator.computeIfAbsent(locator.display(), ignored -> new Reliability()); }
+    private void withdraw(Target target, Locator locator) {
+        promotedOverrides.remove(target, locator);
+        evidence.remove(new EvidenceKey(target, locator));
+    }
+
+    private Reliability reliability(Target target, Locator locator) {
+        return evidence.computeIfAbsent(new EvidenceKey(target, locator), ignored -> new Reliability());
+    }
     private static boolean blank(String value) { return value == null || value.isBlank(); }
     private static String nonBlank(String value) { return blank(value) ? "" : value; }
     private static List<String> tokens(String value) {

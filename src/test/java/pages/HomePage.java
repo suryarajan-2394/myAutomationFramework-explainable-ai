@@ -12,6 +12,8 @@ import support.explainable.ExplainableAiIntegration;
 import support.explainable.SelfHealingLocatorAgent;
 
 public class HomePage extends BasePageClass{
+    private static final SelfHealingLocatorAgent.Context OPEN_CART =
+            new SelfHealingLocatorAgent.Context("Inventory", "Open cart");
 	private static final SelfHealingLocatorAgent.Locator CART_ORIGINAL =
 			new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.CSS, "a.shopping_cart_link");
 	private static final SelfHealingLocatorAgent.Locator CART_APPROVED =
@@ -49,10 +51,11 @@ public class HomePage extends BasePageClass{
             SelfHealingLocatorAgent.ResolvedElement resolved;
             try {
                 resolved = cartRecovery.findWithApprovedRecovery(
-					driver, "Cart link", CART_ORIGINAL,
+					driver, OPEN_CART, "Cart link", CART_ORIGINAL,
 					List.of(new SelfHealingLocatorAgent.Candidate(CART_APPROVED, 0.90,
 							List.of("reviewed-data-test", "cart-link-role"))),
-                        element -> support.explainable.CartRecoveryPolicy.accepts(element, driver.getCurrentUrl()));
+                        element -> support.explainable.CartRecoveryPolicy.accepts(element, driver.getCurrentUrl()),
+                        detail -> ExplainableAiIntegration.repairEvent("Saved repair withdrawn", detail, cartRepairSource));
             } catch (SelfHealingLocatorAgent.RecoveryRejectedException rejected) {
                 ExplainableAiIntegration.candidateEvidence(rejected.decision());
                 ExplainableAiIntegration.repairEvent("Automatic repair blocked", rejected.getMessage(), cartRepairSource);
@@ -65,12 +68,18 @@ public class HomePage extends BasePageClass{
 			pendingCartDecision = resolved.decision();
 			if (resolved.decision() != null) {
                 ExplainableAiIntegration.candidateEvidence(resolved.decision());
-                ExplainableAiIntegration.repairEvent("Attempt 1: original locator failed",
-                        resolved.decision().failureReason(), cartRepairSource);
-                ExplainableAiIntegration.repairEvent("Automatic runtime repair selected",
-                        resolved.decision().failedLocator().display() + " -> " + resolved.decision().replacementLocator().display()
-                        + ". Replacement passed uniqueness, availability and cart-control safety checks. "
-                        + "No Java source line was rewritten. The next click is attempt 2 at this step.", cartRepairSource);
+                if (resolved.decision().reused()) {
+                    ExplainableAiIntegration.repairEvent("Saved repair rechecked",
+                            OPEN_CART.label() + ": " + resolved.decision().replacementLocator().display()
+                            + " passed live safety checks. Original not tried. Cart contents still need verification.", cartRepairSource);
+                } else {
+                    ExplainableAiIntegration.repairEvent("Attempt 1: original locator failed",
+                        OPEN_CART.label() + ": " + resolved.decision().failureReason(), cartRepairSource);
+                    ExplainableAiIntegration.repairEvent("Automatic runtime repair selected",
+                            resolved.decision().failedLocator().display() + " -> " + resolved.decision().replacementLocator().display()
+                            + ". Replacement passed uniqueness, availability and cart-control safety checks. "
+                            + "No Java source line was rewritten. The next click is attempt 2 at this step.", cartRepairSource);
+                }
 				ExplainableAiIntegration.record("Cart locator recovery", "Unique, visible and enabled cart link",
 						"Candidate selected (navigation still requires verification): "
 								+ resolved.decision().failedLocator().display() + " -> "
@@ -89,7 +98,10 @@ public class HomePage extends BasePageClass{
         if (pendingCartDecision == null) return;
         var verified = cartRecovery.verifyOutcome(pendingCartDecision, succeeded);
         pendingCartDecision = null;
-        ExplainableAiIntegration.repairEvent(succeeded ? "Attempt 2: passed after healing" : "Attempt 2: failed after healing",
+        String stage = verified.reused()
+                ? (succeeded ? "Saved repair verified" : "Saved repair withdrawn after failed verification")
+                : (succeeded ? "Attempt 2: passed after healing" : "Attempt 2: failed after healing");
+        ExplainableAiIntegration.repairEvent(stage,
                 verified.businessUpdate() + " Business verification covers the complete cart contents; this is not a second complete test run.", cartRepairSource);
         ExplainableAiIntegration.record("Verify cart recovery", "Correct cart page, product, quantity and no additional items verified",
                 verified.businessUpdate() + " " + verified.successRateLabel(),
