@@ -22,6 +22,23 @@ public class BenchmarkSummaryTest {
     }
 
     @Test
+    public void separatesOwnerActionsFromTechnicalEvidence() throws Exception {
+        var directory = Files.createTempDirectory("plan-");
+        var file = directory.resolve("locator-benchmark-sample.html");
+        try {
+            Files.writeString(file, "<article class='alert'" + RunIdentity.attributes()
+                    + "><div data-correct='3' data-false='1' data-total='26' data-applied='4' data-unverified='0' data-errors='0'></div>"
+                    + "<div data-eligible='4' data-recovered='3' data-missed='1'></div></article>");
+            String result = BenchmarkSummary.section(directory);
+            Assert.assertTrue(result.contains("Keep automatic repairs restricted"));
+            Assert.assertTrue(result.contains("75.0%"));
+            Assert.assertTrue(result.contains("Missed: 1"));
+            Assert.assertTrue(result.contains("<li><b>Automation team</b>"));
+            Assert.assertTrue(result.indexOf("Improvement actions") < result.indexOf("<details>"));
+        } finally { Files.deleteIfExists(file); Files.deleteIfExists(directory); }
+    }
+
+    @Test
     public void missingBenchmarkDoesNotInventMetrics() throws Exception {
         var directory = Files.createTempDirectory("no-benchmark-");
         try { Assert.assertTrue(BenchmarkSummary.section(directory).contains("No readable matching benchmark")); }
