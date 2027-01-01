@@ -111,7 +111,7 @@ public final class ExplainableAiAgent {
                     .append(html(step.evidence())).append("</td></tr>");
             }
             String page = """
-                <!doctype html><html><head><meta charset="utf-8"><title>Explainable AI Test Report</title>
+                <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Explainable AI Test Report</title>
                 <style>body{font:15px Arial;margin:32px;color:#172033}.meta{color:#64748b}.card{background:#f8fafc;border-left:5px solid #2563eb;padding:16px;margin:20px 0}.pass{color:#15803d;font-weight:bold}.fail{color:#b91c1c;font-weight:bold}.skip{color:#a16207;font-weight:bold}table{border-collapse:collapse;width:100%%}th,td{border:1px solid #cbd5e1;padding:9px;text-align:left;vertical-align:top}th{background:#e2e8f0}</style>
                 </head><body><h1>Explainable AI Test Report</h1><p class="meta">%s · %s → %s · %d step(s)</p>
                 <div class="card"><h2>%s</h2><p><b>Business summary:</b> %s</p><p><b>Observed fact:</b> %s</p><p><b>%s:</b> %s</p><p><b>Suggested next action:</b> %s</p></div>

@@ -412,3 +412,25 @@ explanations; exceptions are under Technical evidence. Live cart reporting recor
 the verified product, quantity and absence of extra items. Scenario reproduction
 is explicitly distinguished from repair correctness. Regression coverage now
 exercises actual override lookup followed by withdrawal after failed verification.
+
+### Context-specific repair reuse (1 January 2027)
+
+The inventory page identifies its action as **Inventory / Open cart**. Approvals
+belong to that page, action, logical control and original locator. Each candidate
+has its own verification history. Existing calls without a Context share a legacy
+scope; use an explicit Context for different pages or actions. The demo history
+helper now requires the logical control and original locator as well.
+
+A saved repair must still be listed, meet the current rule threshold and pass
+the live safety checks. Otherwise the agent clears its approval, tries the
+original and excludes that rejected repair for this lookup. A wrong outcome
+after a click also clears approval. The HTML history distinguishes saved reuse
+from a new repair; a saved repair does not imply the original failed today.
+
+Run `mvn "-Dtest=RecoveryEvidenceTest,CartLocatorFixtureTest" test` with Chrome.
+The browser tests keep one HomePage across fixture versions, verify navigation
+three times, then change layout, remove or duplicate the link, change its target,
+or redirect after the click. The redirect is a known false heal, not prevented
+by this change. These are regression checks, separate from the 13-scenario
+benchmark. The live cart test still checks cart contents. A normal single visit
+does not establish three approvals or carry them into another Maven invocation.

@@ -12,12 +12,11 @@ public final class SelfHealingLocatorDemo {
         SelfHealingLocatorAgent.Locator replacement =
                 new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.ID, "first-name");
 
+        var failed = new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.CSS, "[data-test='firstName']");
         // Simulate seven prior real validations: six successes and one miss.
-        for (int i = 0; i < 6; i++) agent.recordHistoricalOutcome(replacement, true);
-        agent.recordHistoricalOutcome(replacement, false);
+        for (int i = 0; i < 6; i++) agent.recordHistoricalOutcome("Checkout first-name field", failed, replacement, true);
+        agent.recordHistoricalOutcome("Checkout first-name field", failed, replacement, false);
 
-        SelfHealingLocatorAgent.Locator failed =
-                new SelfHealingLocatorAgent.Locator(SelfHealingLocatorAgent.Strategy.CSS, "[data-test='firstName']");
         SelfHealingLocatorAgent.Candidate candidate = new SelfHealingLocatorAgent.Candidate(
                 replacement, 0.84, List.of("stable-id", "same-field-label", "same-role"));
 
